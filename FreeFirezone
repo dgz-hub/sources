@@ -1,0 +1,82 @@
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local LocalPlayer = Players.LocalPlayer
+local RefreshInterval = 0.25
+local TrackBots = true
+local FillColor = Color3.fromRGB(255, 65, 65)
+local OutlineColor = Color3.fromRGB(255, 255, 255)
+
+if _G.CharacterOverlay then
+    _G.CharacterOverlay.Stop()
+end
+
+local controller = {Enabled = true}
+local highlightRegistry = {}
+_G.CharacterOverlay = controller
+
+function controller.Stop()
+    controller.Enabled = false
+    for characterModel, characterHighlight in pairs(highlightRegistry) do
+        characterHighlight:Destroy()
+        highlightRegistry[characterModel] = nil
+    end
+    if _G.CharacterOverlay == controller then
+        _G.CharacterOverlay = nil
+    end
+end
+
+local function reconcileHighlight(characterModel, activeCharacters)
+    if not characterModel or not characterModel:IsDescendantOf(Workspace) then return end
+    local characterHumanoid = characterModel:FindFirstChildOfClass("Humanoid")
+    if not characterHumanoid or characterHumanoid.Health <= 0 or not characterModel:FindFirstChild("HumanoidRootPart") then return end
+
+    activeCharacters[characterModel] = true
+    local characterHighlight = highlightRegistry[characterModel]
+    if not characterHighlight or characterHighlight.Parent ~= characterModel then
+        if characterHighlight then characterHighlight:Destroy() end
+        characterHighlight = Instance.new("Highlight")
+        characterHighlight.Name = "CharacterHighlight"
+        characterHighlight.Adornee = characterModel
+        characterHighlight.FillColor = FillColor
+        characterHighlight.OutlineColor = OutlineColor
+        characterHighlight.FillTransparency = 0.65
+        characterHighlight.OutlineTransparency = 0
+        characterHighlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+        characterHighlight.Parent = characterModel
+        highlightRegistry[characterModel] = characterHighlight
+    else
+        if not characterHighlight.Enabled then characterHighlight.Enabled = true end
+        if characterHighlight.Adornee ~= characterModel then characterHighlight.Adornee = characterModel end
+        if characterHighlight.DepthMode ~= Enum.HighlightDepthMode.AlwaysOnTop then
+            characterHighlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+        end
+        if characterHighlight.FillTransparency ~= 0.65 then characterHighlight.FillTransparency = 0.65 end
+        if characterHighlight.OutlineTransparency ~= 0 then characterHighlight.OutlineTransparency = 0 end
+    end
+end
+
+local activeCharacters = {}
+task.spawn(function()
+    while controller.Enabled do
+        table.clear(activeCharacters)
+        for _, targetPlayer in ipairs(Players:GetPlayers()) do
+            if targetPlayer ~= LocalPlayer then
+                reconcileHighlight(targetPlayer.Character, activeCharacters)
+            end
+        end
+        if TrackBots then
+            for _, candidateModel in ipairs(Workspace:GetChildren()) do
+                if candidateModel:IsA("Model") and candidateModel:GetAttribute("IsBot") == true and candidateModel ~= LocalPlayer.Character then
+                    reconcileHighlight(candidateModel, activeCharacters)
+                end
+            end
+        end
+        for characterModel, characterHighlight in pairs(highlightRegistry) do
+            if not activeCharacters[characterModel] then
+                characterHighlight:Destroy()
+                highlightRegistry[characterModel] = nil
+            end
+        end
+        task.wait(RefreshInterval)
+    end
+end)
